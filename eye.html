@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>глаз</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none}
+body{display:flex;flex-direction:column}
+#s{flex:1;position:relative;min-height:0}canvas{position:absolute;inset:0;width:100%;height:100%}
+pre{margin:0;height:80px;overflow:hidden;padding:10px 12px;font:11px/16px ui-monospace,monospace;color:#8f7564}
+#a{border-bottom:6px solid #a98a72}#b{border-top:1px solid #241a18;padding-bottom:calc(10px + env(safe-area-inset-bottom))}
+</style></head><body>
+<div id="s"><canvas></canvas></div>
+<script id="f" type="x-shader">
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform vec2 R,L,C;
+uniform float T,O,P,N;
+uniform sampler2D A;
+float h(vec2 p){vec3 q=fract(p.xyx*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
+float fbm(vec2 p){return .55*n(p)+.3*n(p*2.1)+.15*n(p*4.3);}
+float S(float a,float b,float v){float t=clamp((v-a)/(b-a),0.,1.);return t*t*(3.-2.*t);}
+float bell(float v,float w){v/=w;return exp(-v*v);}
+vec3 eye(vec2 p){
+  float x=p.x,y=p.y-.07*x,k=max(0.,1.-x*x);
+  float shut=-.15*k;
+  float up=mix(shut,.46*pow(k,.75)+.05*x*k,O);
+  float lo=mix(shut,-.33*pow(k,.9),O);
+  // кожа, складки, бровь
+  vec3 c=mix(vec3(.30,.13,.11),vec3(.70,.42,.32),fbm(p*2.3+3.))*(.7+.6*fbm(p*9.));
+  float yc=.64-.3*x*x;
+  c*=1.-.6*bell(y-yc,.045)*k;
+  c+=vec3(.22,.12,.09)*bell(y-(up+yc)*.5,.07)*k;
+  float by=.84-.2*x*x+.1*x;
+  float brow=bell(y-by,.09)*S(1.3,.7,abs(x));
+  c=mix(c,vec3(.05,.03,.03)+n(vec2(x*30.-(y-by)*34.,y*7.))*vec3(.36,.24,.18),min(1.,brow*1.2));
+  c*=1.-.45*bell(y-lo+.14,.05)*k;
+  if(abs(x)<1.&&y<lo&&y>lo-.04)c=vec3(.68,.33,.32);
+  // само яблоко
+  if(abs(x)<1.&&y<up&&y>lo){
+    vec3 s=mix(vec3(.90,.87,.86),vec3(.6,.3,.3),pow(abs(x),2.2))*(.85+.3*fbm(p*5.));
+    float v=abs(fbm(p*7.+fbm(p*13.))-.5);
+    s=mix(s,vec3(.66,.1,.1),S(.03,0.,v)*S(.35,.9,abs(x)));
+    vec2 q=p-L; q.x/=1.-abs(L.x)*.25;
+    float d=length(q);
+    vec2 u=q/max(d,.001);
+    float f=fbm(u*17.+d*3.),g=fbm(u*34.-d*6.);
+    vec3 ir=mix(vec3(.50,.28,.07),vec3(.24,.31,.10),S(P+.01,P+.12,d));
+    ir=mix(ir,vec3(.10,.17,.07),S(.23,.34,d));
+    ir*=.4+1.2*f;
+    ir+=vec3(.42,.30,.08)*S(.58,.82,g)*S(.34,.18,d);
+    ir*=1.-.8*S(.3,.36,d);
+    ir*=S(P-.012,P+.022,d);
+    s=mix(ir,s,S(.345,.37,d));
+    s*=.25+.75*S(0.,.2,up-y);
+    s*=.7+.3*S(0.,.08,y-lo);
+    s+=vec3(1.)*S(.062,.035,length((p-L*.7-vec2(-.1,.11))*vec2(1.,1.25)));
+    s+=vec3(.7)*S(.028,.012,length(p-L*.85-vec2(.12,-.1)));
+    s=mix(s,vec3(.74,.32,.32),S(.14,.07,length((p-vec2(-.88,-.1))*vec2(1.,1.6))));
+    c=s;
+  }
+  // ресницы
+  float dir=O>.35?1.:-1., dy=(y-up)*dir, len=.19*sqrt(k);
+  if(abs(x)<1.&&dy>-.015&&dy<len){
+    float st=n(vec2((x-dy*x*1.2)*44.,1.5));
+    c=mix(c,vec3(.02,.01,.02),max(S(.42,.62,st)*S(len,0.,dy),S(.04,.01,dy)));
+  }
+  float dl=lo-y;
+  if(abs(x)<.92&&dl>.03&&dl<.1)c*=1.-.65*S(.5,.7,n(vec2((x+dl*x)*52.,4.5)));
+  return c*S(1.06,.7,length(vec2(p.x*.8,(p.y-.17)*1.12)));
+}
+void main(){
+  vec2 z=gl_FragCoord.xy/C,cell=floor(z),f=fract(z),m=(cell+.5)*C;
+  vec2 p=(m-R*.5)/min(R.x*.5,R.y*.42)+vec2(0.,.17);
+  float id=floor(h(cell+floor(T*.6+h(cell)*9.)*17.)*N);
+  float g=texture2D(A,vec2((id+f.x)/N,1.-f.y)).a;
+  gl_FragColor=vec4(eye(p)*(g*1.5+.22),1.);
+}
+</script>
+<script>
+const CHARS="01{}[]()<>=+*/#;:$%&?!xyzабвгдежз"; // символы, из которых нарисован глаз
+const tg=window.Telegram?.WebApp; tg?.ready(); tg?.expand(); tg?.disableVerticalSwipes?.(); tg?.setHeaderColor?.('#000000');
+const cv=document.querySelector('canvas');
+try{
+const gl=cv.getContext('webgl'), pr=gl.createProgram();
+for(const [type,src] of [[gl.VERTEX_SHADER,'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}'],[gl.FRAGMENT_SHADER,document.getElementById('f').textContent]]){
+  const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);
+  if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw gl.getShaderInfoLog(s);
+  gl.attachShader(pr,s);
+}
+gl.linkProgram(pr);gl.useProgram(pr);
+gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+const at=gl.getAttribLocation(pr,'a');gl.enableVertexAttribArray(at);gl.vertexAttribPointer(at,2,gl.FLOAT,false,0,0);
+const img=document.createElement('canvas');img.width=24*CHARS.length;img.height=32;
+const x=img.getContext('2d');x.font='bold 28px monospace';x.textAlign='center';x.textBaseline='middle';x.fillStyle='#fff';
+[...CHARS].forEach((ch,i)=>x.fillText(ch,i*24+12,17));
+gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,img);
+for(const k of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+const U={};for(const k of 'RLCTOPN')U[k]=gl.getUniformLocation(pr,k);
+gl.uniform1f(U.N,CHARS.length);
+let hw,tx=0,ty=0,lx=0,ly=0,now=0,hold=0,move=1.5,blink=4,dil=0,start=null;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function resize(){
+  const d=Math.min(devicePixelRatio||1,2.5);
+  cv.width=cv.clientWidth*d;cv.height=cv.clientHeight*d;gl.viewport(0,0,cv.width,cv.height);
+  gl.uniform2f(U.R,cv.width,cv.height);gl.uniform2f(U.C,Math.round(4.4*d),Math.round(6*d));
+  hw=Math.min(cv.clientWidth*.5,cv.clientHeight*.42);
+}
+addEventListener('resize',resize);resize();
+function aim(e){
+  const r=cv.getBoundingClientRect();
+  tx=clamp((e.clientX-r.left-r.width*.5)/hw,-.45,.45);ty=clamp((r.top+r.height*.5+.17*hw-e.clientY)/hw,-.08,.14);hold=now+1.5;
+}
+addEventListener('pointerdown',e=>{aim(e);dil=.06;tg?.HapticFeedback?.impactOccurred('light')});
+addEventListener('pointermove',aim);
+function frame(ms){
+  const t=now=ms/1000;if(start===null){start=t;blink=t+4}
+  if(t>hold&&t>move){tx=(Math.random()-.5)*.75;ty=Math.random()*.14-.04;move=t+1+Math.random()*2}
+  lx+=(tx-lx)*.14;ly+=(ty-ly)*.14;
+  if(t>blink+.3)blink=t+2+Math.random()*3.5;
+  const k=(t-blink)/.3;
+  let o=k>0&&k<1?(k<.4?1-k/.4:(k-.4)/.6):1;
+  o=Math.min(o,clamp((t-start)/1.8,0,1));
+  dil*=.96;
+  gl.uniform2f(U.L,lx,ly);gl.uniform1f(U.T,t);gl.uniform1f(U.O,o);gl.uniform1f(U.P,.13+.018*Math.sin(t*.8)+dil);
+  gl.drawArrays(gl.TRIANGLES,0,3);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+}catch(e){document.body.textContent=e;document.body.style.color='#fff'}
+
+
+</script></body></html>
